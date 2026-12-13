@@ -1,5 +1,20 @@
 const C=window.VC_CONFIG||{}, $=id=>document.getElementById(id);
 const ready=!!(C.supabaseUrl&&C.supabaseAnonKey), db=ready?window.supabase.createClient(C.supabaseUrl,C.supabaseAnonKey):null;
+function getMarketerReferralCode(){
+ const params=new URLSearchParams(window.location.search);
+ const incoming=params.get('ref');
+ if(incoming&&/^[A-Z0-9_-]{4,32}$/i.test(incoming)){
+  try{localStorage.setItem('vc_studio_marketer_ref',JSON.stringify({code:incoming.toUpperCase(),expires:Date.now()+30*24*60*60*1000}))}catch(e){}
+ }
+ try{
+  const saved=JSON.parse(localStorage.getItem('vc_studio_marketer_ref')||'null');
+  if(saved&&saved.expires>Date.now()&&/^[A-Z0-9_-]{4,32}$/.test(saved.code))return saved.code;
+  localStorage.removeItem('vc_studio_marketer_ref');
+ }catch(e){}
+ return '';
+}
+const marketerReferralCode=getMarketerReferralCode();
+
 let concept='A',selectedTime='',settings=null,booked=[],busy=false,slotRenderVersion=0;
 const pad=n=>String(n).padStart(2,'0'), displayTime=t=>{const[h,m]=t.split(':').map(Number);return (h%12||12)+':'+pad(m)+(h>=12?' PM':' AM')},times=Array.from({length:30},(_,i)=>pad(9+Math.floor(i/2))+':'+(i%2?'30':'00')).filter(t=>t>='09:00'&&t<='23:30');
 const money=()=>{const n=Number($('people').value),d=$('date').value,base=settings&&(d===settings.raya_first||d===settings.raya_second)?200:150,extra=Math.max(0,n-6)*10;return{base,extra,total:base+extra}};
@@ -12,7 +27,7 @@ async function submitBooking(e){e.preventDefault();if(busy)return;const d=$('dat
 if(!ready||!settings?.booking_open||!C.bankName||!C.bankAccount){$('bookingStatus').textContent='Booking belum dibuka.';return}
 if(!selectedTime||!name||!/^\+?[0-9][0-9 -]{7,17}$/.test(phone)||!$('agree').checked){$('bookingStatus').textContent='Lengkapkan maklumat, slot dan polisi.';return}
 busy=true;$('submitBooking').disabled=true;$('bookingStatus').textContent='Menyimpan slot…';
-try{const r=await db.rpc('create_studio_booking',{p_concept:concept,p_date:d,p_time:selectedTime,p_name:name,p_phone:phone,p_guests:Number($('people').value),p_payment:$('payment').value});if(r.error)throw r.error;
+try{const r=await db.rpc('create_studio_booking',{p_concept:concept,p_date:d,p_time:selectedTime,p_name:name,p_phone:phone,p_guests:Number($('people').value),p_payment:$('payment').value,p_marketer_code:marketerReferralCode||null});if(r.error)throw r.error;
 const b=r.data[0];$('bookingStatus').textContent='Slot dipegang sementara 30 minit. Rujukan: '+b.booking_ref;$('bookingRef').textContent=b.booking_ref;$('bookingDetails').textContent=concept+' · '+d+' · '+displayTime(selectedTime)+' · RM'+b.total_amount+' · Deposit RM50';
 const msg='Assalamualaikum VC STUDIO KULIM, booking '+b.booking_ref+'. Konsep '+concept+', '+d+', '+displayTime(selectedTime)+'. Saya ingin hantar bukti deposit RM50 ('+$('payment').value+').';
 $('receiptWhatsapp').href='https://wa.me/'+(C.studioWhatsapp||'60162475836')+'?text='+encodeURIComponent(msg);$('bookingSuccess').classList.remove('hidden');$('bookingSuccess').scrollIntoView({behavior:'smooth'});await renderSlots()
@@ -96,6 +111,7 @@ for(const [id,img] of [['conceptA',C.conceptAImage],['conceptB',C.conceptBImage]
 if(ready){const r=await db.rpc('public_studio_settings');if(!r.error&&r.data?.length)settings=r.data[0]}
 settings=settings||{booking_start:C.bookingStart,booking_end:C.bookingEnd,ramadan_start:C.ramadanStart,ramadan_end:C.ramadanEnd,raya_first:C.rayaFirst,raya_second:C.rayaSecond,booking_open:false};
 setupBookingDates();
+if(marketerReferralCode&&$('marketerReferralNote'))$('marketerReferralNote').textContent='Pautan rujukan marketer telah direkodkan untuk tempahan ini.';
 const enabled=!!(settings.booking_open&&ready&&C.bankName&&C.bankAccount);
 if(enabled)$('launchNotice').classList.add('hidden');else $('launchNotice').textContent='TEMPAHAN BELUM DIBUKA — Paparan ujian sahaja. Jangan bayar deposit dahulu.';
 $('submitBooking').disabled=!enabled;
